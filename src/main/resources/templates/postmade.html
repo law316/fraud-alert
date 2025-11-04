@@ -51,11 +51,44 @@
         }
         .search-btn:hover { background-color: #006666; }
         .poster-info { font-size: 13px; color: gray; margin-top: 4px; }
+        .comment-box {
+            margin-top: 10px;
+            border-top: 1px solid #ddd;
+            padding-top: 10px;
+        }
+        .comment-section {
+            margin-top: 10px;
+            background: #fafafa;
+            border-radius: 6px;
+            padding: 8px;
+        }
+        .comment-input {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .comment-input input, .comment-input textarea {
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            padding: 6px;
+            font-size: 14px;
+            width: 100%;
+        }
+        .comment-input button {
+            align-self: flex-start;
+            background-color: teal;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            padding: 6px 12px;
+            cursor: pointer;
+            font-size: 13px;
+        }
+        .comment-input button:hover { background-color: #006666; }
     </style>
 </head>
 
 <body>
-
 <!-- Header -->
 <header class="w3-container w3-teal w3-center w3-padding-32">
     <h2><i class="fa fa-bullhorn"></i> Fraud Alert Posts</h2>
@@ -100,26 +133,46 @@
                 card.classList.add("post-card", "w3-animate-opacity");
 
                 card.innerHTML = `
-                    ${post.imageUrl ? `<img src="${post.imageUrl}" alt="${post.subjectName}" class="post-img">`
+                ${post.imageUrl ? `<img src="${post.imageUrl}" alt="${post.subjectName}" class="post-img">`
                     : `<div class="post-img w3-center w3-padding-64"><i class="fa fa-image w3-text-grey w3-xxlarge"></i></div>`}
-                    <div class="post-body">
-                        <h4 class="w3-text-teal">${post.subjectName}</h4>
-                        <p><b>Category:</b> ${post.reportCategory}</p>
-                        <p>${post.message}</p>
-                        <p class="poster-info">
-                            <i class="fa fa-user"></i> ${post.posterName} |
-                            <span class="${post.remarkType === 'Positive' ? 'remark-positive' : 'remark-negative'}">
-                                ${post.remarkType}
-                            </span>
-                        </p>
-                        ${post.videoUrl ? `<video controls width="100%" style="margin-top:10px;border-radius:8px;"><source src="${post.videoUrl}" type="video/mp4"></video>` : ""}
-                        <div class="w3-margin-top">
-                            <button class="w3-button w3-small w3-teal" onclick="leaveComment('${post.id}')">
-                                <i class="fa fa-comment"></i> Leave a Comment
-                            </button>
+
+                <div class="post-body">
+                    <h4 class="w3-text-teal">${post.subjectName}</h4>
+                    <p><b>Category:</b> ${post.reportCategory}</p>
+                    <p>${post.message}</p>
+                    <p class="poster-info">
+                        <i class="fa fa-user"></i> ${post.posterName} |
+                        <span class="${post.remarkType === 'Positive' ? 'remark-positive' : 'remark-negative'}">
+                            ${post.remarkType}
+                        </span>
+                    </p>
+
+                    ${post.videoUrl ? `<video controls width="100%" style="margin-top:10px;border-radius:8px;">
+                        <source src="${post.videoUrl}" type="video/mp4">
+                    </video>` : ""}
+
+                    <div class="w3-margin-top">
+                        <button class="w3-button w3-small w3-teal" onclick="toggleComments('${post.id}')">
+                            💬 View Comments
+                        </button>
+
+                        <button class="w3-button w3-small w3-light-grey" onclick="toggleCommentForm('${post.id}')">
+                            ✏️ Leave a Comment
+                        </button>
+
+                        <div class="comment-section w3-hide w3-padding-small w3-border-top" data-post-id="${post.id}">
+                            <p class="w3-text-grey">Loading comments...</p>
+                        </div>
+
+                        <div id="commentForm-${post.id}" class="w3-hide w3-padding-small w3-border-top">
+                            <input id="name-${post.id}" class="w3-input w3-border w3-margin-bottom" placeholder="Your name">
+                            <textarea id="text-${post.id}" class="w3-input w3-border" placeholder="Write your comment..."></textarea>
+                            <button class="w3-button w3-teal w3-margin-top" onclick="submitComment('${post.id}')">Post</button>
                         </div>
                     </div>
-                `;
+                </div>
+            `;
+
                 postsContainer.appendChild(card);
             });
         } catch (err) {
@@ -128,14 +181,105 @@
         }
     }
 
-    function leaveComment(postId) {
-        alert("Coming soon: comment section for post #" + postId);
+    // Toggle visibility of comments
+    async function toggleComments(postId) {
+        const commentsContainer = document.querySelector(`[data-post-id='${postId}']`);
+
+        if (commentsContainer.classList.contains("w3-hide")) {
+            commentsContainer.classList.remove("w3-hide");
+            await fetchComments(postId);
+        } else {
+            commentsContainer.classList.add("w3-hide");
+        }
     }
 
-    // ✅ Automatically load posts when page loads
+    // Toggle visibility of comment form
+    function toggleCommentForm(postId) {
+        const form = document.getElementById(`commentForm-${postId}`);
+        form.classList.toggle("w3-hide");
+    }
+
+    // Fetch comments and display them (newest first)
+    async function fetchComments(postId) {
+        const response = await fetch(`http://localhost:3030/api/comments/${postId}`);
+        const commentsContainer = document.querySelector(`[data-post-id='${postId}']`);
+        commentsContainer.innerHTML = "";
+
+        if (response.ok) {
+            let comments = await response.json();
+
+            comments.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+            if (comments.length === 0) {
+                commentsContainer.innerHTML = "<p class='w3-text-grey'>No comments yet.</p>";
+                return;
+            }
+
+            comments.forEach(comment => {
+                const date = new Date(comment.createdAt || Date.now());
+                const formattedDate = !isNaN(date) ? date.toLocaleString() : "Unknown date";
+                const commenter = comment.commenterName?.trim() || "Anonymous";
+
+                const commentDiv = document.createElement("div");
+                commentDiv.classList.add("w3-padding-small", "w3-border-bottom");
+                commentDiv.innerHTML = `
+                <p><strong>${commenter}:</strong> ${comment.commentText}</p>
+                <small class="w3-text-grey">${formattedDate}</small>
+            `;
+                commentsContainer.appendChild(commentDiv);
+            });
+        } else {
+            commentsContainer.innerHTML = "<p class='w3-text-grey'>Error loading comments.</p>";
+        }
+    }
+
+    // Submit comment
+    async function submitComment(postId) {
+        const name = document.getElementById(`name-${postId}`).value.trim();
+        const comment = document.getElementById(`text-${postId}`).value.trim();
+        const commentsContainer = document.querySelector(`[data-post-id='${postId}']`);
+
+        if (!name || !comment) {
+            alert("Both name and comment are required.");
+            return;
+        }
+
+        const response = await fetch("http://localhost:3030/api/comments", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+                postId,
+                commenterName: name,
+                commentText: comment
+            })
+        });
+
+        if (response.ok) {
+            const savedComment = await response.json();
+            const date = new Date(savedComment.createdAt || Date.now());
+            const formattedDate = date.toLocaleString();
+
+            const commentDiv = document.createElement("div");
+            commentDiv.classList.add("w3-padding-small", "w3-border-bottom");
+            commentDiv.innerHTML = `
+            <p><strong>${savedComment.commenterName}:</strong> ${savedComment.commentText}</p>
+            <small class="w3-text-grey">${formattedDate}</small>
+        `;
+
+            commentsContainer.prepend(commentDiv);
+
+            document.getElementById(`name-${postId}`).value = "";
+            document.getElementById(`text-${postId}`).value = "";
+
+            alert("Comment added!");
+        } else {
+            alert("Failed to save comment.");
+        }
+    }
+
+    // Load posts when page loads
     document.addEventListener("DOMContentLoaded", fetchPosts);
 </script>
-
 
 </body>
 </html>
